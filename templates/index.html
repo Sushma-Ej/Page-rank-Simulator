@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PageRank Simulator</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+</head>
+<body class="bg-gray-100 min-h-screen">
+    <div class="container mx-auto px-4 py-8">
+        <h1 class="text-4xl font-bold text-center mb-8 text-blue-600">PageRank Simulator</h1>
+        
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <!-- Graph Visualization -->
+            <div class="bg-white rounded-lg shadow-lg p-6">
+                <h2 class="text-2xl font-bold mb-4">Web Graph</h2>
+                <div id="graph" class="w-full h-96"></div>
+                
+                <div class="mt-4 space-y-4">
+                    <div class="flex space-x-4">
+                        <input type="text" id="sourceNode" placeholder="Source Node" 
+                               class="px-4 py-2 rounded-lg border focus:outline-none focus:ring-2 focus:ring-blue-400">
+                        <input type="text" id="targetNode" placeholder="Target Node"
+                               class="px-4 py-2 rounded-lg border focus:outline-none focus:ring-2 focus:ring-blue-400">
+                    </div>
+                    
+                    <div class="flex space-x-4">
+                        <button onclick="addEdge()" 
+                                class="bg-green-500 text-white px-6 py-2 rounded-lg hover:bg-green-600 focus:outline-none focus:ring-2 focus:ring-green-400">
+                            Add Edge
+                        </button>
+                        <button onclick="removeEdge()"
+                                class="bg-red-500 text-white px-6 py-2 rounded-lg hover:bg-red-600 focus:outline-none focus:ring-2 focus:ring-red-400">
+                            Remove Edge
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Controls and Results -->
+            <div class="space-y-8">
+                <!-- Algorithm Controls -->
+                <div class="bg-white rounded-lg shadow-lg p-6">
+                    <h2 class="text-2xl font-bold mb-4">Controls</h2>
+                    
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Algorithm</label>
+                            <select id="algorithm" 
+                                    class="mt-1 px-4 py-2 rounded-lg border focus:outline-none focus:ring-2 focus:ring-blue-400 w-full">
+                                <option value="pagerank">PageRank</option>
+                                <option value="hits">HITS</option>
+                            </select>
+                        </div>
+                        
+                        <div id="personalizationContainer" class="hidden">
+                            <label class="block text-sm font-medium text-gray-700">Personalization (JSON)</label>
+                            <textarea id="personalization" rows="3"
+                                    class="mt-1 px-4 py-2 rounded-lg border focus:outline-none focus:ring-2 focus:ring-blue-400 w-full"
+                                    placeholder='{"A": 0.5, "B": 0.5}'></textarea>
+                        </div>
+                        
+                        <button onclick="computeRanks()"
+                                class="bg-blue-500 text-white px-6 py-2 rounded-lg hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-400 w-full">
+                            Compute
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Results -->
+                <div class="bg-white rounded-lg shadow-lg p-6">
+                    <h2 class="text-2xl font-bold mb-4">Results</h2>
+                    <div id="results" class="space-y-4">
+                        <!-- Results will be populated here -->
+                    </div>
+                </div>
+                
+                <!-- Convergence Plot -->
+                <div class="bg-white rounded-lg shadow-lg p-6">
+                    <h2 class="text-2xl font-bold mb-4">Convergence</h2>
+                    <div id="convergencePlot" class="w-full h-64"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Graph visualization setup
+        const width = 600;
+        const height = 400;
+        let simulation;
+        let svg;
+        
+        function initializeGraph() {
+            d3.select("#graph").select("svg").remove();
+            
+            svg = d3.select("#graph")
+                .append("svg")
+                .attr("width", width)
+                .attr("height", height);
+                
+            // Add arrow marker definition
+            svg.append("defs").append("marker")
+                .attr("id", "arrowhead")
+                .attr("viewBox", "-0 -5 10 10")
+                .attr("refX", 20)
+                .attr("refY", 0)
+                .attr("orient", "auto")
+                .attr("markerWidth", 8)
+                .attr("markerHeight", 8)
+                .append("path")
+                .attr("d", "M 0,-5 L 10,0 L 0,5")
+                .attr("fill", "#999");
+        }
+        
+        function updateGraph(nodes, edges) {
+            initializeGraph();
+            
+            // Map nodes and edges to D3-friendly format
+            const nodeObjs = nodes.map(d => ({id: d}));
+            const edgeObjs = edges.map(d => ({source: d[0], target: d[1]}));
+            
+            simulation = d3.forceSimulation(nodeObjs)
+                .force("link", d3.forceLink(edgeObjs)
+                    .id(d => d.id)
+                    .distance(100))
+                .force("charge", d3.forceManyBody().strength(-200))
+                .force("center", d3.forceCenter(width / 2, height / 2));
+            
+            const link = svg.append("g")
+                .selectAll("line")
+                .data(edgeObjs)
+                .join("line")
+                .attr("stroke", "#999")
+                .attr("stroke-width", 2)
+                .attr("marker-end", "url(#arrowhead)");
+            
+            const node = svg.append("g")
+                .selectAll("g")
+                .data(nodeObjs)
+                .join("g");
+            
+            node.append("circle")
+                .attr("r", 20)
+                .attr("fill", "#69b3a2");
+            
+            node.append("text")
+                .text(d => d.id)
+                .attr("text-anchor", "middle")
+                .attr("dy", ".35em")
+                .attr("fill", "white");
+            
+            simulation.on("tick", () => {
+                link
+                    .attr("x1", d => d.source.x)
+                    .attr("y1", d => d.source.y)
+                    .attr("x2", d => d.target.x)
+                    .attr("y2", d => d.target.y);
+                
+                node
+                    .attr("transform", d => `translate(${d.x},${d.y})`);
+            });
+        }
+        
+        // Graph manipulation
+        async function updateGraphData(action) {
+            const source = document.getElementById("sourceNode").value;
+            const target = document.getElementById("targetNode").value;
+            
+            if (!source || !target) {
+                alert("Please enter both source and target nodes");
+                return;
+            }
+            
+            const response = await fetch('/update_graph', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    action: action,
+                    source: source,
+                    target: target
+                })
+            });
+            
+            const data = await response.json();
+            if (data.success) {
+                updateGraph(data.nodes, data.edges);
+            } else {
+                alert(`Error: ${data.error}`);
+            }
+        }
+        
+        function addEdge() {
+            updateGraphData('add');
+        }
+        
+        function removeEdge() {
+            updateGraphData('remove');
+        }
+        
+        // Algorithm computation
+        async function computeRanks() {
+            const algorithm = document.getElementById("algorithm").value;
+            const endpoint = algorithm === 'pagerank' ? '/compute_pagerank' : '/compute_hits';
+            
+            let body = {};
+            if (algorithm === 'pagerank') {
+                const personalizationText = document.getElementById("personalization").value;
+                if (personalizationText) {
+                    try {
+                        body.personalization = JSON.parse(personalizationText);
+                    } catch (e) {
+                        alert("Invalid personalization JSON");
+                        return;
+                    }
+                }
+            }
+            
+            const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(body)
+            });
+            
+            const data = await response.json();
+            displayResults(data, algorithm);
+            plotConvergence(data.history, algorithm);
+            updateGraph(data.nodes, data.edges);
+        }
+        
+        function displayResults(data, algorithm) {
+            const resultsDiv = document.getElementById("results");
+            resultsDiv.innerHTML = '';
+            
+            if (algorithm === 'pagerank') {
+                const scores = data.scores;
+                Object.entries(scores)
+                    .sort((a, b) => b[1] - a[1])
+                    .forEach(([node, score]) => {
+                        resultsDiv.innerHTML += `
+                            <div class="flex justify-between items-center">
+                                <span class="font-medium">Node ${node}</span>
+                                <span class="text-gray-600">${score.toFixed(4)}</span>
+                            </div>
+                        `;
+                    });
+            } else {
+                const hubScores = data.hub_scores;
+                const authScores = data.auth_scores;
+                
+                resultsDiv.innerHTML = '<h3 class="font-bold mb-2">Hub Scores</h3>';
+                Object.entries(hubScores)
+                    .sort((a, b) => b[1] - a[1])
+                    .forEach(([node, score]) => {
+                        resultsDiv.innerHTML += `
+                            <div class="flex justify-between items-center">
+                                <span class="font-medium">Node ${node}</span>
+                                <span class="text-gray-600">${score.toFixed(4)}</span>
+                            </div>
+                        `;
+                    });
+                    
+                resultsDiv.innerHTML += '<h3 class="font-bold mt-4 mb-2">Authority Scores</h3>';
+                Object.entries(authScores)
+                    .sort((a, b) => b[1] - a[1])
+                    .forEach(([node, score]) => {
+                        resultsDiv.innerHTML += `
+                            <div class="flex justify-between items-center">
+                                <span class="font-medium">Node ${node}</span>
+                                <span class="text-gray-600">${score.toFixed(4)}</span>
+                            </div>
+                        `;
+                    });
+            }
+        }
+        
+        function plotConvergence(history, algorithm) {
+            const plotDiv = document.getElementById('convergencePlot');
+            
+            if (algorithm === 'pagerank') {
+                const traces = Object.keys(history[0]).map(node => ({
+                    y: history.map(h => h[node]),
+                    name: `Node ${node}`,
+                    mode: 'lines+markers'
+                }));
+                
+                Plotly.newPlot(plotDiv, traces, {
+                    title: 'PageRank Convergence',
+                    xaxis: { title: 'Iteration' },
+                    yaxis: { title: 'PageRank Score' }
+                });
+            } else {
+                const hubTraces = Object.keys(history[0][0]).map(node => ({
+                    y: history.map(h => h[0][node]),
+                    name: `Hub ${node}`,
+                    mode: 'lines+markers'
+                }));
+                
+                const authTraces = Object.keys(history[0][1]).map(node => ({
+                    y: history.map(h => h[1][node]),
+                    name: `Auth ${node}`,
+                    mode: 'lines+markers'
+                }));
+                
+                Plotly.newPlot(plotDiv, [...hubTraces, ...authTraces], {
+                    title: 'HITS Convergence',
+                    xaxis: { title: 'Iteration' },
+                    yaxis: { title: 'Score' }
+                });
+            }
+        }
+        
+        // Event listeners
+        document.getElementById("algorithm").addEventListener("change", function() {
+            const personalizationContainer = document.getElementById("personalizationContainer");
+            personalizationContainer.classList.toggle("hidden", this.value !== "pagerank");
+        });
+        
+        // Initialize
+        fetch('/compute_pagerank', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({})
+        })
+        .then(response => response.json())
+        .then(data => {
+            updateGraph(data.nodes, data.edges);
+            displayResults(data, 'pagerank');
+            plotConvergence(data.history, 'pagerank');
+        });
+    </script>
+</body>
+</html> 
